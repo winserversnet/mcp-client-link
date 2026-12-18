@@ -91,7 +91,9 @@ GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false -o client-link.exe 
 sha256sum client-link.exe
 ```
 
-The same Go version and the same commit give the same bytes; compare the sha256 with the one in the release notes
+Use the official Go 1.22.2 from https://go.dev/dl/ (Linux distribution packages of Go, for example Ubuntu's, are
+patched and give different bytes). The same Go and the same commit give the same bytes: v2.0.0 rebuilt this way gives
+`59481dba287b25d02239f333ac9d9e1a7f5bee14e872b9693d2954f8d83f1fbf`. Compare the sha256 with the one in the release notes
 and with `Get-FileHash C:\InfraLink\client-link.exe` on your server. Check that a release binary was built here:
 
 ```bash
