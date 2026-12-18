@@ -3,6 +3,10 @@
 A small Windows service for WinServers VPS customers who want to manage their own server with their own AI
 assistant (Claude, ChatGPT) over MCP.
 
+**You don't install this yourself.** You connect from the Claude app or ChatGPT; WinServers installs this service on
+your server when you enable AI access. It is published here so you can see exactly what runs on your server and check
+that the file there is this code (compare its sha256 with a release, see "Build and verify").
+
 You add the WinServers connector (`https://mcp.winservers.net`) to your assistant and sign in with your WinServers
 account. Your assistant's requests go through the WinServers relay to this service on your server. The service runs a
 command **only** if it comes with a grant signed by the WinServers access server for **your** order and **this**
