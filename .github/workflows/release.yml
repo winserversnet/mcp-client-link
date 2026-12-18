@@ -1,0 +1,53 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.22.2"
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.22.2"
+      - name: Build (reproducible)
+        run: |
+          GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false -o client-link.exe .
+          sha256sum client-link.exe > client-link.exe.sha256
+          cat client-link.exe.sha256
+      - uses: actions/attest@v4
+        with:
+          subject-path: client-link.exe
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" client-link.exe client-link.exe.sha256 \
+            --title "$GITHUB_REF_NAME" \
+            --notes "sha256: $(cut -d' ' -f1 client-link.exe.sha256)
+
+          Built by GitHub Actions with Go 1.22.2: \`GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false\`.
+          Verify: \`gh attestation verify client-link.exe --repo ${{ github.repository }}\`"

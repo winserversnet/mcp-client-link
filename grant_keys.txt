@@ -1,0 +1,3 @@
+# Ed25519 public keys of access.winservers.net that may sign grants, base64url (no padding), one per line.
+# Empty lines and '#' comments are ignored. A build without a key refuses every command.
+KNkkQDQodlKoiBzIQAdsuCrMaEU8weon3oaIi_esBJ8 # access-1, sha256 faeed9d43e7d9d12a430b99bed8f76c0c787d18e7d6c9a63e513c8ec61c8540a, 2026-11-17

@@ -1,0 +1,4 @@
+*.exe
+config.json
+device.key
+client-link.log
