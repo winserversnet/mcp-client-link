@@ -36,6 +36,21 @@ func (p *program) Stop(_ service.Service) error {
 	return nil
 }
 
+// uninstall stops the service first: Windows only marks a running service for deletion,
+// so it would stay connected until a stop or a reboot.
+func uninstall(s service.Service) error {
+	st, err := s.Status()
+	if err != nil {
+		return err
+	}
+	if st == service.StatusRunning {
+		if err := s.Stop(); err != nil {
+			return fmt.Errorf("stop before uninstall: %w", err)
+		}
+	}
+	return s.Uninstall()
+}
+
 func main() {
 	dir, err := exeDir()
 	if err != nil {
@@ -75,7 +90,13 @@ func main() {
 	}
 	switch cmd {
 	case "install", "uninstall", "start", "stop", "restart":
-		if err := service.Control(s, cmd); err != nil {
+		var err error
+		if cmd == "uninstall" {
+			err = uninstall(s)
+		} else {
+			err = service.Control(s, cmd)
+		}
+		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(1)
 		}

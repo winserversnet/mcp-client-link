@@ -3,9 +3,10 @@
 A small Windows service for WinServers VPS customers who want to manage their own server with their own AI
 assistant (Claude, ChatGPT) over MCP.
 
-**You don't install this yourself.** You connect from the Claude app or ChatGPT; WinServers installs this service on
-your server when you enable AI access. It is published here so you can see exactly what runs on your server and check
-that the file there is this code (compare its sha256 with a release, see "Build and verify").
+**You don't need to download anything from here.** You connect from the Claude app or ChatGPT. When you enable AI access,
+WinServers installs this service on your server, or your order page gives you one PowerShell line that installs it. The
+code is published here so you can see exactly what runs on your server and check that the file there is this code (compare
+its sha256 with a release, see "Build and verify").
 
 You add the WinServers connector (`https://mcp.winservers.net`) to your assistant and sign in with your WinServers
 account. Your assistant's requests go through the WinServers relay to this service on your server. The service runs a
@@ -26,7 +27,17 @@ your server is exactly this code.
 
 The service makes one outgoing WSS connection to `relay_url`. It opens no ports.
 
-Stop it any time: `client-link.exe stop` (or `sc stop ClientLink`). Remove it: `client-link.exe uninstall`.
+Stop it any time: `client-link.exe stop` (or `sc stop ClientLink`).
+
+Remove it, in PowerShell as administrator in the service's folder:
+
+```
+.\client-link.exe stop
+.\client-link.exe uninstall
+```
+
+Run `stop` first: up to version 2.2.0 `uninstall` does not stop a running service, it stays connected until a stop or a
+reboot. Later versions stop it themselves. The folder is not deleted; delete it yourself afterwards.
 
 ## Tools (run as LocalSystem)
 
