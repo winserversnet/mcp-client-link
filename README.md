@@ -34,6 +34,7 @@ Stop it any time: `client-link.exe stop` (or `sc stop ClientLink`). Remove it: `
 |---|---|---|
 | `run_powershell` | `script` (up to 256 KB), `timeout_s` (default 120, max 600) | `exit_code`, `stdout`, `stderr` (up to 1 MB each, `*_truncated` flags), `timed_out`, `duration_ms` |
 | `read_file` | `path` (absolute), `offset`, `length` (up to 5 MB) | `data_b64`, `size`, `eof` |
+| `read_log` | `path` (optional), `lines` (1..2000, default 200), `contains` (optional, case ignored) | with a path: the last lines as plain `text` (UTF-8, UTF-16 and the system ANSI code page are recognised), `encoding`, `older_lines_not_shown`; only the last 8 MB of a bigger file are searched. Without a path: `folders` and `files` (.log and .txt, newest first, up to 100) |
 | `write_file` | `path`, `data_b64` (up to 5 MB), `offset` or `append` | `written`, `size`; `offset` 0 without `append` replaces the file |
 | `list_dir` | `path` | `entries` (up to 5000: name, dir, size, modified) |
 | `server_info` | none | OS, build, uptime, CPU, RAM, disks, sessions (`quser`), `time_zone`, `now_utc`, `cpu_load_pct`, `mem_used_pct`, `top_cpu` and `top_mem` (5 processes each; CPU measured over 1 s, % of the whole machine) |
@@ -43,17 +44,23 @@ Stop it any time: `client-link.exe stop` (or `sc stop ClientLink`). Remove it: `
 `read_event_log` and `list_processes` run fixed scripts compiled into the binary; their arguments enter the script
 only as integers or allow-listed names, so they cannot run other code.
 
-### Read-only machines
+### Read-only
 
-With `"read_only": true` in `config.json` the service:
+A command runs read-only if **either** `config.json` has `"read_only": true` **or** its grant has `"scope":"read"` (you
+opened a Read-only session). The stricter one wins: a Full access session cannot lift `"read_only": true`. Then the service:
 
-- refuses `run_powershell` and `write_file` (error `read_only`) whatever the grant says;
-- lets `read_file` and `list_dir` open only files and folders inside `read_paths` (error `not_allowed` otherwise). With
-  no `read_paths` no file can be read. The check uses the path Windows reports for the already opened handle
+- refuses `run_powershell` and `write_file` (error `read_only` because of `config.json`, `session_read_only` because of the
+  session);
+- lets `read_file`, `read_log` and `list_dir` open only files and folders inside `read_paths` (error `not_allowed`
+  otherwise). With no `read_paths` in `config.json` only MetaTrader 4/5 log folders are open: `logs`, `MQL5\Logs` and
+  `MQL4\Logs` of each terminal in the user profiles (`AppData\Roaming\MetaQuotes\Terminal`) and of terminals installed one
+  level below `C:\`, `C:\Program Files` and `C:\Program Files (x86)`. A log folder that is a junction or symlink is left
+  out. Terminal settings, saved accounts and expert advisor files stay closed. `"read_paths": []` opens nothing. Logs can
+  contain account numbers and orders. The check uses the path Windows reports for the already opened handle
   (`GetFinalPathNameByHandle`), so junctions, symlinks, 8.3 names and `..` cannot lead outside, and network paths are
   refused. `read_paths` also limits file reading in full mode if set, but there `run_powershell` can read anything;
 - leaves command lines out of `list_processes`, since they often carry passwords or API keys;
-- tells the relay `"mode":"read"` and `read_paths` in its hello, so the relay can answer early and show the model which
+- with `"read_only": true`, tells the relay `"mode":"read"` and `read_paths` in its hello, so the relay can answer early and show the model which
   folders it may read.
 
 Only an administrator of this machine can change `config.json`; restart the service after editing it. Every tool still
@@ -77,7 +84,7 @@ The service refuses the command unless all of these hold:
 
 - the signature verifies with a key compiled into the binary from [grant_keys.txt](grant_keys.txt) (`go:embed`;
   nothing at run time can add a key);
-- `v` is 1, `scope` is `shell`, no unknown fields;
+- `v` is 1, `scope` is `shell` (full access) or `read` (read-only, see above), no unknown fields;
 - `link_key_fp` is this machine's key;
 - `node_id`, `billing_system`, `customer`, `order_id` equal the values in `config.json`;
 - the grant lives at most 300 s and has not expired (60 s clock skew allowed).
@@ -96,7 +103,8 @@ relay       -> {"type":"exec","id":..,"grant":..,"sig":..,"tool":..,"args":{..}}
 client-link -> {"type":"result","id":..,"data":{..}} | {"type":"error","id":..,"code":..,"message":..}
 ```
 
-Error codes: `bad_grant`, `busy`, `bad_args`, `unknown_tool`, `io`, `start_failed`, `run_failed`. WebSocket ping every
+Error codes: `bad_grant`, `busy`, `bad_args`, `unknown_tool`, `io`, `start_failed`, `run_failed`, `not_allowed`,
+`read_only`, `session_read_only`. WebSocket ping every
 20 s, reconnect after 1-30 s.
 
 ## Commands

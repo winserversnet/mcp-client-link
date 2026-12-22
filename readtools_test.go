@@ -15,7 +15,7 @@ func TestReadOnlyRefusesWriteTools(t *testing.T) {
 	cfg := &Config{RelayURL: "wss://relay.example/link", NodeID: 7, BillingSystem: "billing-winservers", Customer: "1000", OrderID: "2000", ReadOnly: true}
 	l := newLink(cfg, device, []ed25519.PublicKey{pubOf(access)})
 	ran := []string{}
-	l.runTool = func(ctx context.Context, name string, args json.RawMessage) (any, error) {
+	l.runTool = func(_ policy, ctx context.Context, name string, args json.RawMessage) (any, error) {
 		ran = append(ran, name)
 		return map[string]any{}, nil
 	}

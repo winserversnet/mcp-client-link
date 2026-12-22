@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 )
 
@@ -30,3 +31,5 @@ func finalPath(f *os.File) (string, error) {
 	}
 	return filepath.Abs(p)
 }
+
+func ansiToUTF8(b []byte) string { return strings.ToValidUTF8(string(b), "?") }

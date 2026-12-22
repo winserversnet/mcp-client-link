@@ -56,3 +56,21 @@ func finalPath(f *os.File) (string, error) {
 		buf = make([]uint16, n+1)
 	}
 }
+
+const cpACP = 0 // CP_ACP, not exported by x/sys v0.18
+
+// ansiToUTF8 decodes text in the machine's ANSI code page (MetaTrader 4 logs).
+func ansiToUTF8(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	n, err := windows.MultiByteToWideChar(cpACP, 0, &b[0], int32(len(b)), nil, 0)
+	if err != nil || n <= 0 {
+		return strings.ToValidUTF8(string(b), "?")
+	}
+	u := make([]uint16, n)
+	if n, err = windows.MultiByteToWideChar(cpACP, 0, &b[0], int32(len(b)), &u[0], n); err != nil {
+		return strings.ToValidUTF8(string(b), "?")
+	}
+	return string(utf16.Decode(u[:n]))
+}

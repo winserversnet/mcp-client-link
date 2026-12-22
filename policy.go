@@ -3,26 +3,45 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 )
 
-// policy comes from config.json. The zero value is full access (the default).
+// policy comes from config.json, narrowed for one call by the grant's scope. The zero value is full access (the default).
 //
-// In read-only mode, or whenever read_paths is set, read_file and list_dir only work inside read_paths; with read-only
-// and no read_paths no file can be read at all. The check uses the path Windows reports for the already opened handle,
+// In read-only mode, or whenever read_paths is set, files can only be read inside read_paths; read-only without
+// read_paths opens the MetaTrader log folders (logfolders.go), and an empty list "read_paths": [] opens nothing. The check uses the path Windows reports for the already opened handle,
 // so junctions, symlinks, 8.3 names and ".." cannot lead outside the allowed folders.
 type policy struct {
-	readOnly  bool
-	readPaths []string
+	readOnly    bool     // config.json: the machine is read-only whatever the grant says
+	sessionRead bool     // grant scope "read": the customer opened a Read-only session
+	readPaths   []string // nil: not configured
 }
 
 func policyFrom(c *Config) policy { return policy{readOnly: c.ReadOnly, readPaths: c.ReadPaths} }
 
-func (p policy) restrictsFiles() bool { return p.readOnly || len(p.readPaths) > 0 }
+// forScope returns the stricter of config.json and the grant. Only "shell" keeps full access.
+func (p policy) forScope(scope string) policy {
+	p.sessionRead = scope != "shell"
+	return p
+}
+
+func (p policy) readsOnly() bool { return p.readOnly || p.sessionRead }
+
+func (p policy) restrictsFiles() bool { return p.readsOnly() || len(p.readPaths) > 0 }
+
+// roots are the folders files may be read from; nil means no limit.
+func (p policy) roots() []string {
+	switch {
+	case !p.restrictsFiles():
+		return nil
+	case p.readPaths != nil:
+		return p.readPaths
+	}
+	return append([]string{}, logFolders()...)
+}
 
 func (p policy) mode() string {
 	if p.readOnly {
@@ -31,9 +50,22 @@ func (p policy) mode() string {
 	return "full"
 }
 
+// refuse says why a tool that changes the machine is off, or nil. link.handle asks before running, and run asks again.
+func (p policy) refuse(name string) *toolError {
+	switch {
+	case !writeTools[name]:
+		return nil
+	case p.readOnly:
+		return &toolError{"read_only", "this server is read-only: " + name + " is switched off in client-link config.json"}
+	case p.sessionRead:
+		return &toolError{"session_read_only", "the open AI session is Read-only: " + name + " needs a Full access session"}
+	}
+	return nil
+}
+
 func (p policy) run(ctx context.Context, name string, args json.RawMessage) (any, error) {
-	if p.readOnly && writeTools[name] {
-		return nil, &toolError{"read_only", "this server is read-only: " + name + " is switched off in client-link config.json"}
+	if err := p.refuse(name); err != nil {
+		return nil, err
 	}
 	switch name {
 	case "run_powershell":
@@ -44,12 +76,14 @@ func (p policy) run(ctx context.Context, name string, args json.RawMessage) (any
 		return toolWriteFile(args)
 	case "list_dir":
 		return toolListDir(p, args)
+	case "read_log":
+		return toolReadLog(p, args)
 	case "server_info":
 		return toolServerInfo(ctx)
 	case "read_event_log":
 		return toolEventLog(ctx, args)
 	case "list_processes":
-		return toolProcesses(ctx, args, p.readOnly)
+		return toolProcesses(ctx, args, p.readsOnly())
 	}
 	return nil, &toolError{"unknown_tool", name}
 }
@@ -58,8 +92,6 @@ func (p policy) run(ctx context.Context, name string, args json.RawMessage) (any
 func runTool(ctx context.Context, name string, args json.RawMessage) (any, error) {
 	return policy{}.run(ctx, name, args)
 }
-
-var errNotAllowed = errors.New("outside the folders this server allows (read_paths in client-link config.json)")
 
 // checkOpened is called with the file or folder already open, so what is checked is what is read.
 func (p policy) checkOpened(f *os.File) error {
@@ -70,12 +102,17 @@ func (p policy) checkOpened(f *os.File) error {
 	if err != nil {
 		return &toolError{"not_allowed", "cannot resolve the real path: " + err.Error()}
 	}
-	for _, root := range p.readPaths {
+	roots := p.roots()
+	for _, root := range roots {
 		if r, err := resolveDir(root); err == nil && within(final, r) {
 			return nil
 		}
 	}
-	return &toolError{"not_allowed", errNotAllowed.Error()}
+	list := "none"
+	if len(roots) > 0 {
+		list = strings.Join(roots, "; ")
+	}
+	return &toolError{"not_allowed", "outside the folders open for reading. Open now: " + list}
 }
 
 func resolveDir(path string) (string, error) {

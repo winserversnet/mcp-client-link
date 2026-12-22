@@ -111,7 +111,7 @@ func (v *grantVerifier) verify(grantB64, sigB64 string) (*grantPayload, error) {
 	}
 	now := v.now().Unix()
 	switch {
-	case g.V != 1 || g.Scope != "shell":
+	case g.V != 1 || (g.Scope != "shell" && g.Scope != "read"):
 		return nil, errors.New("grant version or scope")
 	case g.LinkKeyFP != v.ownFP:
 		return nil, errors.New("grant is for another machine")

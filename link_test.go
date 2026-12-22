@@ -55,7 +55,7 @@ func TestGrantVerify(t *testing.T) {
 	now := time.Now().Unix()
 	bad := []map[string]any{
 		{"link_key_fp": keyFP(pubOf(genKey(t)))},                // another machine
-		{"link_key_fp": fp, "scope": "read"},                    // scope
+		{"link_key_fp": fp, "scope": "admin"},                   // scope
 		{"link_key_fp": fp, "v": 2},                             // version
 		{"link_key_fp": fp, "iat": now, "exp": now + 301},       // too long
 		{"link_key_fp": fp, "iat": now - 400, "exp": now - 100}, // expired
@@ -161,7 +161,7 @@ func TestLinkEndToEnd(t *testing.T) {
 	defer srv.Close()
 	l := newLink(&Config{RelayURL: "ws" + strings.TrimPrefix(srv.URL, "http"), NodeID: 7, BillingSystem: "billing-winservers", Customer: "1000", OrderID: "2000"}, device, []ed25519.PublicKey{pubOf(access)})
 	l.slots = make(chan struct{}, len(execs))
-	l.runTool = func(ctx context.Context, name string, args json.RawMessage) (any, error) {
+	l.runTool = func(_ policy, ctx context.Context, name string, args json.RawMessage) (any, error) {
 		if name == "write_file" {
 			time.Sleep(100 * time.Millisecond) // keep the order of replies stable for the test
 		}
