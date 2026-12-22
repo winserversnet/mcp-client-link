@@ -3,9 +3,14 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"errors"
+	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"unicode/utf16"
+
+	"golang.org/x/sys/windows"
 )
 
 func restrictKeyFile(path string) error {
@@ -27,4 +32,27 @@ func powershellCmd(ctx context.Context, script string) *exec.Cmd {
 // killTree stops the script and everything it started; CommandContext alone kills only powershell.exe.
 func killTree(pid int) {
 	_ = exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(pid)).Run()
+}
+
+// finalPath asks Windows for the path of the open handle: junctions, symlinks, 8.3 names and ".." are already
+// resolved, so the check sees the file that is actually read.
+func finalPath(f *os.File) (string, error) {
+	buf := make([]uint16, 1024)
+	for {
+		n, err := windows.GetFinalPathNameByHandle(windows.Handle(f.Fd()), &buf[0], uint32(len(buf)), 0)
+		if err != nil {
+			return "", err
+		}
+		if int(n) < len(buf) {
+			p := windows.UTF16ToString(buf[:n])
+			switch {
+			case strings.HasPrefix(p, `\\?\UNC\`):
+				return "", errors.New("network paths are not allowed")
+			case strings.HasPrefix(p, `\\?\`):
+				return p[4:], nil
+			}
+			return p, nil
+		}
+		buf = make([]uint16, n+1)
+	}
 }

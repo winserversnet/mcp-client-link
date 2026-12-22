@@ -66,22 +66,6 @@ func decodeArgs(raw json.RawMessage, v any) error {
 	return nil
 }
 
-func runTool(ctx context.Context, name string, args json.RawMessage) (any, error) {
-	switch name {
-	case "run_powershell":
-		return toolPowerShell(ctx, args)
-	case "read_file":
-		return toolReadFile(args)
-	case "write_file":
-		return toolWriteFile(args)
-	case "list_dir":
-		return toolListDir(args)
-	case "server_info":
-		return toolServerInfo(ctx)
-	}
-	return nil, &toolError{"unknown_tool", name}
-}
-
 func toolPowerShell(ctx context.Context, raw json.RawMessage) (any, error) {
 	var a struct {
 		Script   string `json:"script"`
@@ -146,7 +130,7 @@ func cleanPath(p string) (string, error) {
 	return filepath.Clean(p), nil
 }
 
-func toolReadFile(raw json.RawMessage) (any, error) {
+func toolReadFile(p policy, raw json.RawMessage) (any, error) {
 	var a struct {
 		Path   string `json:"path"`
 		Offset int64  `json:"offset"`
@@ -170,6 +154,9 @@ func toolReadFile(raw json.RawMessage) (any, error) {
 		return nil, &toolError{"io", err.Error()}
 	}
 	defer f.Close()
+	if err := p.checkOpened(f); err != nil {
+		return nil, err
+	}
 	st, err := f.Stat()
 	if err != nil {
 		return nil, &toolError{"io", err.Error()}
@@ -236,7 +223,7 @@ func toolWriteFile(raw json.RawMessage) (any, error) {
 	return map[string]any{"written": len(data), "size": st.Size()}, nil
 }
 
-func toolListDir(raw json.RawMessage) (any, error) {
+func toolListDir(p policy, raw json.RawMessage) (any, error) {
 	var a struct {
 		Path string `json:"path"`
 	}
@@ -247,7 +234,15 @@ func toolListDir(raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(path)
+	d, err := os.Open(path)
+	if err != nil {
+		return nil, &toolError{"io", err.Error()}
+	}
+	defer d.Close()
+	if err := p.checkOpened(d); err != nil {
+		return nil, err
+	}
+	entries, err := d.ReadDir(-1)
 	if err != nil {
 		return nil, &toolError{"io", err.Error()}
 	}
@@ -270,7 +265,13 @@ const serverInfoScript = `$os = Get-CimInstance Win32_OperatingSystem
 $cs = Get-CimInstance Win32_ComputerSystem
 $disks = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object { [pscustomobject]@{ drive = $_.DeviceID; size_gb = [math]::Round($_.Size/1GB,1); free_gb = [math]::Round($_.FreeSpace/1GB,1) } })
 $users = @(quser 2>$null | Select-Object -Skip 1 | ForEach-Object { $_.Trim() })
-[pscustomobject]@{ hostname = $env:COMPUTERNAME; os = $os.Caption; build = $os.BuildNumber; uptime_h = [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalHours,1); cpus = $cs.NumberOfLogicalProcessors; ram_gb = [math]::Round($cs.TotalPhysicalMemory/1GB,1); free_ram_gb = [math]::Round($os.FreePhysicalMemory/1MB,1); disks = $disks; sessions = $users } | ConvertTo-Json -Depth 4 -Compress`
+$null = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process; Start-Sleep -Milliseconds 1000
+$cpu = Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'"
+$procs = @(Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object { $_.Name -ne '_Total' -and $_.Name -ne 'Idle' })
+$n = [math]::Max(1, $cs.NumberOfLogicalProcessors)
+$topCpu = @($procs | Sort-Object PercentProcessorTime -Descending | Select-Object -First 5 | ForEach-Object { [pscustomobject]@{ name = $_.Name; pid = $_.IDProcess; cpu_pct = [math]::Round($_.PercentProcessorTime / $n, 1) } })
+$topMem = @($procs | Sort-Object WorkingSetPrivate -Descending | Select-Object -First 5 | ForEach-Object { [pscustomobject]@{ name = $_.Name; pid = $_.IDProcess; mem_mb = [math]::Round($_.WorkingSetPrivate / 1MB, 1) } })
+[pscustomobject]@{ hostname = $env:COMPUTERNAME; os = $os.Caption; build = $os.BuildNumber; uptime_h = [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalHours,1); cpus = $cs.NumberOfLogicalProcessors; ram_gb = [math]::Round($cs.TotalPhysicalMemory/1GB,1); free_ram_gb = [math]::Round($os.FreePhysicalMemory/1MB,1); disks = $disks; sessions = $users; cpu_load_pct = [int]$cpu.PercentProcessorTime; mem_used_pct = [math]::Round(100 - 100 * $os.FreePhysicalMemory / $os.TotalVisibleMemorySize, 1); top_cpu = $topCpu; top_mem = $topMem; time_zone = (Get-TimeZone).Id; now_utc = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') } | ConvertTo-Json -Depth 4 -Compress`
 
 func toolServerInfo(ctx context.Context) (any, error) {
 	if runtime.GOOS != "windows" {

@@ -20,6 +20,10 @@ type Config struct {
 	BillingSystem string `json:"billing_system"`
 	Customer      string `json:"customer"`
 	OrderID       string `json:"order_id"`
+	// ReadOnly refuses run_powershell and write_file on this machine. Only an administrator of the machine can change it.
+	ReadOnly bool `json:"read_only,omitempty"`
+	// ReadPaths are the folders read_file and list_dir may open in read-only mode (or whenever set). Absolute paths.
+	ReadPaths []string `json:"read_paths,omitempty"`
 }
 
 func exeDir() (string, error) {
@@ -45,6 +49,11 @@ func loadConfig(dir string) (*Config, error) {
 	}
 	if c.NodeID <= 0 || c.BillingSystem == "" || c.Customer == "" || c.OrderID == "" {
 		return nil, errors.New("config.json: node_id, billing_system, customer and order_id are required")
+	}
+	for _, p := range c.ReadPaths {
+		if !filepath.IsAbs(p) {
+			return nil, fmt.Errorf("config.json: read_paths must be absolute folders, got %q", p)
+		}
 	}
 	return &c, nil
 }

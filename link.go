@@ -17,7 +17,7 @@ import (
 
 // Protocol with the relay (README.md, "Protocol"):
 //
-//	client-link -> {"type":"hello","device_pub":..,"version":..,"os":..,"hostname":..}
+//	client-link -> {"type":"hello","device_pub":..,"version":..,"os":..,"hostname":..,"mode":"full"|"read","read_paths":[..]}
 //	relay       -> {"type":"challenge","nonce":<base64url 32 bytes>}
 //	client-link -> {"type":"auth","sig":<Ed25519 over "infra-link-device-v1\n" + nonce>}
 //	relay       -> {"type":"ready"}
@@ -30,7 +30,7 @@ const (
 	maxConcurrent  = 2
 	maxReadMessage = 8 << 20
 	pingEvery      = 20 * time.Second
-	version        = "2"
+	version        = "2.1.0"
 )
 
 type inMsg struct {
@@ -49,14 +49,16 @@ type link struct {
 	verifier *grantVerifier
 	runTool  func(ctx context.Context, name string, args json.RawMessage) (any, error)
 	slots    chan struct{}
+	pol      policy
 }
 
 func newLink(cfg *Config, key ed25519.PrivateKey, keys []ed25519.PublicKey) *link {
 	return &link{
 		url: cfg.RelayURL, key: key,
 		verifier: &grantVerifier{keys: keys, ownFP: keyFP(key.Public().(ed25519.PublicKey)), bind: grantBinding{NodeID: cfg.NodeID, BillingSystem: cfg.BillingSystem, Customer: cfg.Customer, OrderID: cfg.OrderID}, now: time.Now},
-		runTool:  runTool,
+		runTool:  policyFrom(cfg).run,
 		slots:    make(chan struct{}, maxConcurrent),
+		pol:      policyFrom(cfg),
 	}
 }
 
@@ -127,8 +129,12 @@ func (l *link) session(ctx context.Context) error {
 	}
 
 	host, _ := os.Hostname()
-	if err := send(map[string]string{"type": "hello", "device_pub": b64u(l.key.Public().(ed25519.PublicKey)),
-		"version": version, "os": runtime.GOOS, "hostname": host}); err != nil {
+	hello := map[string]any{"type": "hello", "device_pub": b64u(l.key.Public().(ed25519.PublicKey)),
+		"version": version, "os": runtime.GOOS, "hostname": host, "mode": l.pol.mode()}
+	if l.pol.restrictsFiles() {
+		hello["read_paths"] = append([]string{}, l.pol.readPaths...) // never null: an empty list means "no files"
+	}
+	if err := send(hello); err != nil {
 		return err
 	}
 	ch, err := read(15 * time.Second)
@@ -198,6 +204,11 @@ func (l *link) handle(ctx context.Context, m *inMsg) map[string]any {
 	if err != nil {
 		log.Printf("exec %s refused: %v", m.ID, err)
 		return map[string]any{"type": "error", "id": m.ID, "code": "bad_grant", "message": err.Error()}
+	}
+	if l.pol.readOnly && writeTools[m.Tool] {
+		log.Printf("exec %s refused: %s on a read-only machine", m.ID, m.Tool)
+		return map[string]any{"type": "error", "id": m.ID, "code": "read_only",
+			"message": "this server is read-only: " + m.Tool + " is switched off in client-link config.json"}
 	}
 	log.Printf("exec %s tool=%s grant=%s customer=%s/%s", m.ID, m.Tool, g.GrantID, g.BillingSystem, g.Customer)
 	data, err := l.runTool(ctx, m.Tool, m.Args)

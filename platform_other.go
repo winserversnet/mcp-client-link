@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 )
 
@@ -20,3 +21,12 @@ func powershellCmd(ctx context.Context, script string) *exec.Cmd {
 }
 
 func killTree(pid int) { _ = syscall.Kill(-pid, syscall.SIGKILL) }
+
+// finalPath is the real path of an open file: symlinks resolved.
+func finalPath(f *os.File) (string, error) {
+	p, err := filepath.EvalSymlinks(f.Name())
+	if err != nil {
+		return "", err
+	}
+	return filepath.Abs(p)
+}

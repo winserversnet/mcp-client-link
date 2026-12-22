@@ -20,7 +20,7 @@ your server is exactly this code.
 
 | File (next to `client-link.exe`) | What |
 |---|---|
-| `config.json` | `{"relay_url": "wss://mcp.winservers.net/link", "node_id": 123, "billing_system": "billing-winservers", "customer": "1000", "order_id": "2000"}`. All fields are required. A grant is accepted only if its `node_id`, `billing_system`, `customer` and `order_id` are exactly these. |
+| `config.json` | `{"relay_url": "wss://mcp.winservers.net/link", "node_id": 123, "billing_system": "billing-winservers", "customer": "1000", "order_id": "2000"}`, optional `"read_only": true` and `"read_paths": ["C:\\Jonny5", ...]`. All other fields are required. A grant is accepted only if its `node_id`, `billing_system`, `customer` and `order_id` are exactly these. |
 | `device.key` | This machine's Ed25519 key (32-byte seed). Created on first run; readable only by SYSTEM and Administrators. |
 | `client-link.log` | Log of connections and commands (id, tool, grant id, customer). Command output is not logged. |
 
@@ -36,7 +36,28 @@ Stop it any time: `client-link.exe stop` (or `sc stop ClientLink`). Remove it: `
 | `read_file` | `path` (absolute), `offset`, `length` (up to 5 MB) | `data_b64`, `size`, `eof` |
 | `write_file` | `path`, `data_b64` (up to 5 MB), `offset` or `append` | `written`, `size`; `offset` 0 without `append` replaces the file |
 | `list_dir` | `path` | `entries` (up to 5000: name, dir, size, modified) |
-| `server_info` | none | OS, build, uptime, CPU, RAM, disks, sessions (`quser`) |
+| `server_info` | none | OS, build, uptime, CPU, RAM, disks, sessions (`quser`), `time_zone`, `now_utc`, `cpu_load_pct`, `mem_used_pct`, `top_cpu` and `top_mem` (5 processes each; CPU measured over 1 s, % of the whole machine) |
+| `read_event_log` | `log` (System, Application, Setup, TerminalServices-LocalSessionManager/Operational, WindowsUpdateClient/Operational, TaskScheduler/Operational; default System), `hours` (1..720, default 24), `level` (critical, error, warning, info: that level and more severe), `ids` (up to 20), `max_events` (1..500, default 100) | newest events up to the limit, oldest first: `time_utc`, `id`, `level`, `source`, `message` (up to 600 characters) |
+| `list_processes` | `name` (optional, `*` wildcards; letters, digits, space, `._-`) | `name`, `pid`, `parent_pid`, `session`, `started_utc`, `cpu_s`, `mem_mb`, `path`, `command_line` (up to 400 characters) |
+
+`read_event_log` and `list_processes` run fixed scripts compiled into the binary; their arguments enter the script
+only as integers or allow-listed names, so they cannot run other code.
+
+### Read-only machines
+
+With `"read_only": true` in `config.json` the service:
+
+- refuses `run_powershell` and `write_file` (error `read_only`) whatever the grant says;
+- lets `read_file` and `list_dir` open only files and folders inside `read_paths` (error `not_allowed` otherwise). With
+  no `read_paths` no file can be read. The check uses the path Windows reports for the already opened handle
+  (`GetFinalPathNameByHandle`), so junctions, symlinks, 8.3 names and `..` cannot lead outside, and network paths are
+  refused. `read_paths` also limits file reading in full mode if set, but there `run_powershell` can read anything;
+- leaves command lines out of `list_processes`, since they often carry passwords or API keys;
+- tells the relay `"mode":"read"` and `read_paths` in its hello, so the relay can answer early and show the model which
+  folders it may read.
+
+Only an administrator of this machine can change `config.json`; restart the service after editing it. Every tool still
+needs a valid grant.
 
 The script is passed with `-EncodedCommand`, never pasted into a command line. On timeout or when the relay
 connection drops, the whole process tree is killed (`taskkill /T`). At most 2 commands run at once; more get `busy`.

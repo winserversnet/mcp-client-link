@@ -222,12 +222,12 @@ func TestFileToolsRefuseRelativePaths(t *testing.T) {
 func TestReadFileChunks(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "f")
 	_ = os.WriteFile(p, []byte("0123456789"), 0600)
-	r, err := toolReadFile(json.RawMessage(`{"path":"` + p + `","offset":4,"length":3}`))
+	r, err := toolReadFile(policy{}, json.RawMessage(`{"path":"`+p+`","offset":4,"length":3}`))
 	m := r.(map[string]any)
 	if err != nil || m["data_b64"] != base64.StdEncoding.EncodeToString([]byte("456")) || m["eof"] != false {
 		t.Fatalf("%v %v", m, err)
 	}
-	r, _ = toolReadFile(json.RawMessage(`{"path":"` + p + `","offset":8}`))
+	r, _ = toolReadFile(policy{}, json.RawMessage(`{"path":"`+p+`","offset":8}`))
 	if m := r.(map[string]any); m["eof"] != true || m["length"] != 2 {
 		t.Fatalf("%v", m)
 	}
